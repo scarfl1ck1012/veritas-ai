@@ -9,6 +9,7 @@ import type {
   VerificationReport,
   SubClaimVerdict,
 } from "@/lib/types";
+import { withTrace } from "@/lib/observability/langfuse";
 
 interface SynthesizerOutput {
   overallVerdict: string;
@@ -27,7 +28,8 @@ export async function synthesizeReport(
   subClaims: SubClaim[],
   retrievalResults: RetrievalResult[]
 ): Promise<VerificationReport> {
-  const startTime = Date.now();
+  return withTrace("Agent: Synthesize", { claimText, subClaims: subClaims.length }, async () => {
+    const startTime = Date.now();
 
   // Format sub-claims with evidence for the prompt
   const formattedEvidence = retrievalResults
@@ -70,15 +72,16 @@ ${evidenceList || "  No evidence found."}`;
 
   const processingTimeMs = Date.now() - startTime;
 
-  return {
-    id: `report_${Date.now()}`,
-    claimText,
-    overallVerdict: raw.overallVerdict as VerificationReport["overallVerdict"],
-    overallConfidence: raw.overallConfidence,
-    subClaimVerdicts,
-    summary: raw.summary,
-    generatedAt: new Date().toISOString(),
-    processingTimeMs,
-    modelUsed: "gemini-2.0-flash",
-  };
+    return {
+      id: `report_${Date.now()}`,
+      claimText,
+      overallVerdict: raw.overallVerdict as VerificationReport["overallVerdict"],
+      overallConfidence: raw.overallConfidence,
+      subClaimVerdicts,
+      summary: raw.summary,
+      generatedAt: new Date().toISOString(),
+      processingTimeMs,
+      modelUsed: "gemini-2.0-flash",
+    };
+  });
 }

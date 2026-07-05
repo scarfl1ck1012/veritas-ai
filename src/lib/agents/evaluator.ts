@@ -8,6 +8,7 @@
 
 import { generateJSON } from "@/lib/ai/gemini";
 import type { VerificationReport } from "@/lib/types";
+import { withTrace } from "@/lib/observability/langfuse";
 
 export interface EvaluationResult {
   approved: boolean;
@@ -47,34 +48,38 @@ Set approved=true if qualityScore >= 0.7, false otherwise.`;
 export async function evaluateReport(
   report: VerificationReport
 ): Promise<EvaluationResult> {
-  const reportSummary = JSON.stringify(
-    {
-      overallVerdict: report.overallVerdict,
-      overallConfidence: report.overallConfidence,
-      summary: report.summary,
-      subClaimVerdicts: report.subClaimVerdicts.map((v) => ({
-        id: v.subClaim.id,
-        text: v.subClaim.text,
-        verdict: v.verdict,
-        confidence: v.confidence,
-        reasoning: v.reasoning,
-        evidenceCount: v.evidence.length,
-        topEvidenceSimilarity: v.evidence[0]?.similarity || 0,
-      })),
-    },
-    null,
-    2
-  );
+  return withTrace("Agent: Evaluate", { reportId: report.id }, async () => {
+    const reportSummary = JSON.stringify(
+      {
+        overallVerdict: report.overallVerdict,
+        overallConfidence: report.overallConfidence,
+        summary: report.summary,
+        subClaimVerdicts: report.subClaimVerdicts.map((v) => ({
+          id: v.subClaim.id,
+          text: v.subClaim.text,
+          verdict: v.verdict,
+          confidence: v.confidence,
+          reasoning: v.reasoning,
+          evidenceCount: v.evidence.length,
+          topEvidenceSimilarity: v.evidence[0]?.similarity || 0,
+        })),
+      },
+      null,
+      2
+    );
 
-  const prompt = `Review the following verification report for quality and logical consistency.
+    const prompt = `Review the following Verification Report:
 
-REPORT:
+Report ID: ${report.id}
+Claim: "${report.claimText}"
+
+Report Details:
 ${reportSummary}
 
-Respond with JSON:
+Provide a JSON assessment of this report's quality based on the system instructions. Ensure your response strictly follows this JSON format:
 {
-  "approved": true/false (true if qualityScore >= 0.7),
-  "overallQualityScore": 0.0-1.0,
+  "approved": boolean,
+  "overallQualityScore": number between 0 and 1,
   "issues": [
     {
       "type": "unsupported_conclusion" | "circular_reasoning" | "missing_evidence" | "overconfidence" | "underconfidence" | "inconsistency",
@@ -90,5 +95,6 @@ Respond with JSON:
 
 Return ONLY the JSON object.`;
 
-  return generateJSON<EvaluationResult>(prompt, META_EVALUATOR_SYSTEM);
+    return generateJSON<EvaluationResult>(prompt, META_EVALUATOR_SYSTEM);
+  });
 }

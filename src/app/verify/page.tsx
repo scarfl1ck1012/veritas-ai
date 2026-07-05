@@ -38,6 +38,11 @@ const AGENT_STEPS: { step: AgentTraceStep["step"]; label: string; description: s
     description: "Assessing visual evidence damage and authenticity",
   },
   {
+    step: "analyze-audio",
+    label: "Audio Analyst",
+    description: "Transcribing and extracting facts from claimant statement",
+  },
+  {
     step: "decompose",
     label: "Claim Decomposer",
     description: "Breaking claim into independently verifiable sub-claims",
@@ -307,6 +312,7 @@ function SubClaimVerdictCard({
 export default function VerifyPage() {
   const [claimText, setClaimText] = useState("");
   const [imageFile, setImageFile] = useState<File | null>(null);
+  const [audioFile, setAudioFile] = useState<File | null>(null);
   const [isRunning, setIsRunning] = useState(false);
   const [traces, setTraces] = useState<Map<string, AgentTraceStep>>(new Map());
   const [report, setReport] = useState<VerificationReport | null>(null);
@@ -373,6 +379,40 @@ export default function VerifyPage() {
 
         // Append image analysis to claim text for downstream agents
         currentClaimText += `\n\n[Visual Evidence Analysis]\nDamage: ${analysis.damageAssessment.hasDamage ? analysis.damageAssessment.damageType : "None"} (${analysis.damageAssessment.severity})\nAffected: ${analysis.damageAssessment.affectedAreas.join(", ")}\nAuthenticity Score: ${analysis.authenticity.confidenceScore}`;
+      }
+
+      // ---- Step 0.5: Audio Analysis (Optional) ----
+      if (audioFile) {
+        updateTrace("analyze-audio", {
+          status: "running",
+          startedAt: new Date().toISOString(),
+        });
+
+        const formData = new FormData();
+        formData.append("audio", audioFile);
+        formData.append("claimContext", claimText);
+
+        const analyzeRes = await fetch("/api/analyze-audio", {
+          method: "POST",
+          body: formData,
+        });
+
+        if (!analyzeRes.ok) {
+          const err = await analyzeRes.json();
+          throw new Error(`Audio analysis failed: ${err.error}`);
+        }
+
+        const { analysis } = (await analyzeRes.json()) as {
+          analysis: import("@/lib/ai/audio-analyzer").AudioAnalysisResult;
+        };
+
+        updateTrace("analyze-audio", {
+          status: "complete",
+          completedAt: new Date().toISOString(),
+          output: `Sentiment: ${analysis.sentiment} | Facts: ${analysis.claimRelevance.extractedFacts.length} | Contradictions: ${analysis.claimRelevance.contradictions.length}`,
+        });
+
+        currentClaimText += `\n\n[Audio Statement Analysis]\nTranscription: "${analysis.transcription}"\nFacts Extracted: ${analysis.claimRelevance.extractedFacts.join("; ")}\nContradictions: ${analysis.claimRelevance.contradictions.length > 0 ? analysis.claimRelevance.contradictions.join("; ") : "None"}\nSentiment: ${analysis.sentiment}`;
       }
 
       // ---- Step 1: Decompose ----
@@ -587,6 +627,45 @@ export default function VerifyPage() {
                 </div>
               </div>
 
+              {/* Audio Upload */}
+              <div className="mt-2 flex items-center justify-between gap-4 p-3 rounded-xl border border-border bg-surface-2/50">
+                <div className="flex-1 min-w-0">
+                  <p className="text-xs font-medium text-text-primary truncate">
+                    {audioFile ? audioFile.name : "Attach claimant audio statement (optional)"}
+                  </p>
+                  <p className="text-[10px] text-text-muted">MP3, WAV, OGG up to 5MB</p>
+                </div>
+                <div>
+                  <input
+                    type="file"
+                    id="audio-upload"
+                    accept="audio/*"
+                    className="hidden"
+                    onChange={(e) => {
+                      const file = e.target.files?.[0];
+                      if (file) setAudioFile(file);
+                    }}
+                  />
+                  <label
+                    htmlFor="audio-upload"
+                    className="cursor-pointer inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-surface-3 hover:bg-surface-4 text-xs font-medium text-text-primary transition-colors border border-border"
+                  >
+                    <svg className="w-3.5 h-3.5 text-text-muted" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                      <path strokeLinecap="round" strokeLinejoin="round" d="M12 18.75a6 6 0 006-6v-1.5m-6 7.5a6 6 0 01-6-6v-1.5m6 7.5v3.75m-3.75 0h7.5M12 15.75a3 3 0 01-3-3V4.5a3 3 0 116 0v8.25a3 3 0 01-3 3z" />
+                    </svg>
+                    {audioFile ? "Change" : "Upload"}
+                  </label>
+                  {audioFile && (
+                    <button
+                      onClick={() => setAudioFile(null)}
+                      className="ml-2 text-xs text-verdict-refuted hover:underline"
+                    >
+                      Remove
+                    </button>
+                  )}
+                </div>
+              </div>
+
               <button
                 id="verify-btn"
                 onClick={runVerification}
@@ -647,6 +726,9 @@ export default function VerifyPage() {
                 {AGENT_STEPS.map((step) => {
                   // Only show analyze-image if an image was provided or if it's already in the traces map
                   if (step.step === "analyze-image" && !imageFile && !traces.has("analyze-image")) return null;
+                  
+                  // Only show analyze-audio if an audio file was provided or if it's already in the traces map
+                  if (step.step === "analyze-audio" && !audioFile && !traces.has("analyze-audio")) return null;
                   
                   return (
                     <AgentTraceStepUI

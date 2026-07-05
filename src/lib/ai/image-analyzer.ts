@@ -6,6 +6,7 @@
 // ============================================================
 
 import { GoogleGenerativeAI } from "@google/generative-ai";
+import { withTrace } from "@/lib/observability/langfuse";
 
 function getClient(): GoogleGenerativeAI {
   const key = process.env.GEMINI_API_KEY;
@@ -36,10 +37,11 @@ export async function analyzeImage(
   mimeType: string,
   claimContext: string
 ): Promise<ImageAnalysisResult> {
-  const genAI = getClient();
-  const model = genAI.getGenerativeModel({ model: "gemini-2.0-flash" });
+  return withTrace("Agent: AnalyzeImage", { claimContext, mimeType }, async () => {
+    const genAI = getClient();
+    const model = genAI.getGenerativeModel({ model: "gemini-2.0-flash" });
 
-  const prompt = `You are an expert insurance claim image analyst for Veritas AI.
+    const prompt = `You are an expert insurance claim image analyst for Veritas AI.
 
 Analyze this image in the context of the following insurance claim:
 """
@@ -76,9 +78,10 @@ Return ONLY the JSON object.`;
     },
   ]);
 
-  const text = result.response.text();
-  const cleaned = text.replace(/```json\n?/g, "").replace(/```\n?/g, "").trim();
-  return JSON.parse(cleaned) as ImageAnalysisResult;
+    const text = result.response.text();
+    const cleaned = text.replace(/```json\n?/g, "").replace(/```\n?/g, "").trim();
+    return JSON.parse(cleaned) as ImageAnalysisResult;
+  });
 }
 
 // --- Batch analyze multiple images ---
