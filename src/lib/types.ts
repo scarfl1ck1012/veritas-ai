@@ -16,9 +16,11 @@ export type ClaimCategory =
 export type Verdict = "SUPPORTED" | "REFUTED" | "INSUFFICIENT_EVIDENCE";
 
 export type AgentStep =
+  | "analyze-image"
   | "decompose"
   | "retrieve"
-  | "synthesize";
+  | "synthesize"
+  | "evaluate";
 
 export type AgentStatus = "pending" | "running" | "complete" | "error";
 
@@ -56,6 +58,7 @@ export interface VerificationReport {
   generatedAt: string;
   processingTimeMs: number;
   modelUsed: string;
+  evaluationResult?: import("./agents/evaluator").EvaluationResult;
 }
 
 // --- Agent Trace Types (for UI) ---

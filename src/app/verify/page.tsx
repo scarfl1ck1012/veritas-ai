@@ -33,6 +33,11 @@ const SAMPLE_CLAIMS = [
 // ============================================================
 const AGENT_STEPS: { step: AgentTraceStep["step"]; label: string; description: string }[] = [
   {
+    step: "analyze-image",
+    label: "Image Analyzer",
+    description: "Assessing visual evidence damage and authenticity",
+  },
+  {
     step: "decompose",
     label: "Claim Decomposer",
     description: "Breaking claim into independently verifiable sub-claims",
@@ -46,6 +51,11 @@ const AGENT_STEPS: { step: AgentTraceStep["step"]; label: string; description: s
     step: "synthesize",
     label: "Report Synthesizer",
     description: "Generating verification report with verdicts and confidence scores",
+  },
+  {
+    step: "evaluate",
+    label: "Meta-Evaluator",
+    description: "Reviewing report for logical consistency and confidence calibration",
   },
 ];
 
@@ -296,6 +306,7 @@ function SubClaimVerdictCard({
 // ============================================================
 export default function VerifyPage() {
   const [claimText, setClaimText] = useState("");
+  const [imageFile, setImageFile] = useState<File | null>(null);
   const [isRunning, setIsRunning] = useState(false);
   const [traces, setTraces] = useState<Map<string, AgentTraceStep>>(new Map());
   const [report, setReport] = useState<VerificationReport | null>(null);
@@ -327,6 +338,43 @@ export default function VerifyPage() {
     setTraces(new Map());
 
     try {
+      let currentClaimText = claimText;
+
+      // ---- Step 0: Image Analysis (Optional) ----
+      if (imageFile) {
+        updateTrace("analyze-image", {
+          status: "running",
+          startedAt: new Date().toISOString(),
+        });
+
+        const formData = new FormData();
+        formData.append("image", imageFile);
+        formData.append("claimContext", claimText);
+
+        const analyzeRes = await fetch("/api/analyze-image", {
+          method: "POST",
+          body: formData,
+        });
+
+        if (!analyzeRes.ok) {
+          const err = await analyzeRes.json();
+          throw new Error(`Image analysis failed: ${err.error}`);
+        }
+
+        const { analysis } = (await analyzeRes.json()) as {
+          analysis: import("@/lib/ai/image-analyzer").ImageAnalysisResult;
+        };
+
+        updateTrace("analyze-image", {
+          status: "complete",
+          completedAt: new Date().toISOString(),
+          output: `Damage: ${analysis.damageAssessment.severity} | Authentic: ${analysis.authenticity.isLikelyAuthentic ? "Yes" : "No"}`,
+        });
+
+        // Append image analysis to claim text for downstream agents
+        currentClaimText += `\n\n[Visual Evidence Analysis]\nDamage: ${analysis.damageAssessment.hasDamage ? analysis.damageAssessment.damageType : "None"} (${analysis.damageAssessment.severity})\nAffected: ${analysis.damageAssessment.affectedAreas.join(", ")}\nAuthenticity Score: ${analysis.authenticity.confidenceScore}`;
+      }
+
       // ---- Step 1: Decompose ----
       updateTrace("decompose", {
         status: "running",
@@ -336,7 +384,7 @@ export default function VerifyPage() {
       const decomposeRes = await fetch("/api/decompose", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ claim: claimText }),
+        body: JSON.stringify({ claim: currentClaimText }),
       });
 
       if (!decomposeRes.ok) {
@@ -391,7 +439,7 @@ export default function VerifyPage() {
       const synthesizeRes = await fetch("/api/synthesize", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ claimText, subClaims, retrievalResults }),
+        body: JSON.stringify({ claimText: currentClaimText, subClaims, retrievalResults }),
       });
 
       if (!synthesizeRes.ok) {
@@ -410,6 +458,36 @@ export default function VerifyPage() {
       });
 
       setReport(verificationReport);
+
+      // ---- Step 4: Evaluate ----
+      updateTrace("evaluate", {
+        status: "running",
+        startedAt: new Date().toISOString(),
+      });
+
+      const evaluateRes = await fetch("/api/evaluate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ report: verificationReport }),
+      });
+
+      if (!evaluateRes.ok) {
+        const err = await evaluateRes.json();
+        throw new Error(`Evaluation failed: ${err.error}`);
+      }
+
+      const { evaluation } = (await evaluateRes.json()) as {
+        evaluation: import("@/lib/agents/evaluator").EvaluationResult;
+      };
+
+      updateTrace("evaluate", {
+        status: "complete",
+        completedAt: new Date().toISOString(),
+        output: `Quality Score: ${Math.round(evaluation.overallQualityScore * 100)}% | Issues: ${evaluation.issues.length}`,
+      });
+
+      setReport((prev) => prev ? { ...prev, evaluationResult: evaluation } : prev);
+
     } catch (err) {
       const message = err instanceof Error ? err.message : "Verification failed";
       setError(message);
@@ -471,6 +549,44 @@ export default function VerifyPage() {
                 className="w-full bg-surface-2 border border-border rounded-xl px-4 py-3 text-sm text-text-primary placeholder-text-muted focus:outline-none focus:border-brand-500/50 focus:ring-1 focus:ring-brand-500/20 resize-none transition-all"
               />
 
+              <div className="mt-2 flex items-center justify-between gap-4 p-3 rounded-xl border border-border bg-surface-2/50">
+                <div className="flex-1 min-w-0">
+                  <p className="text-xs font-medium text-text-primary truncate">
+                    {imageFile ? imageFile.name : "Attach photo evidence (optional)"}
+                  </p>
+                  <p className="text-[10px] text-text-muted">JPG, PNG, WebP up to 5MB</p>
+                </div>
+                <div>
+                  <input
+                    type="file"
+                    id="image-upload"
+                    accept="image/*"
+                    className="hidden"
+                    onChange={(e) => {
+                      const file = e.target.files?.[0];
+                      if (file) setImageFile(file);
+                    }}
+                  />
+                  <label
+                    htmlFor="image-upload"
+                    className="cursor-pointer inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-surface-3 hover:bg-surface-4 text-xs font-medium text-text-primary transition-colors border border-border"
+                  >
+                    <svg className="w-3.5 h-3.5 text-text-muted" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                      <path strokeLinecap="round" strokeLinejoin="round" d="M3 16.5v2.25A2.25 2.25 0 005.25 21h13.5A2.25 2.25 0 0021 18.75V16.5m-13.5-9L12 3m0 0l4.5 4.5M12 3v13.5" />
+                    </svg>
+                    {imageFile ? "Change" : "Upload"}
+                  </label>
+                  {imageFile && (
+                    <button
+                      onClick={() => setImageFile(null)}
+                      className="ml-2 text-xs text-verdict-refuted hover:underline"
+                    >
+                      Remove
+                    </button>
+                  )}
+                </div>
+              </div>
+
               <button
                 id="verify-btn"
                 onClick={runVerification}
@@ -528,13 +644,18 @@ export default function VerifyPage() {
               </p>
 
               <div className="space-y-0">
-                {AGENT_STEPS.map((step) => (
-                  <AgentTraceStepUI
-                    key={step.step}
-                    step={step}
-                    trace={traces.get(step.step)}
-                  />
-                ))}
+                {AGENT_STEPS.map((step) => {
+                  // Only show analyze-image if an image was provided or if it's already in the traces map
+                  if (step.step === "analyze-image" && !imageFile && !traces.has("analyze-image")) return null;
+                  
+                  return (
+                    <AgentTraceStepUI
+                      key={step.step}
+                      step={step}
+                      trace={traces.get(step.step)}
+                    />
+                  );
+                })}
               </div>
             </div>
           </div>
