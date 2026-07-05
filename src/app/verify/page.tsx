@@ -43,6 +43,11 @@ const AGENT_STEPS: { step: AgentTraceStep["step"]; label: string; description: s
     description: "Transcribing and extracting facts from claimant statement",
   },
   {
+    step: "analyze-pdf",
+    label: "Document Parser",
+    description: "Extracting structured data and financials from PDF evidence",
+  },
+  {
     step: "decompose",
     label: "Claim Decomposer",
     description: "Breaking claim into independently verifiable sub-claims",
@@ -313,6 +318,7 @@ export default function VerifyPage() {
   const [claimText, setClaimText] = useState("");
   const [imageFile, setImageFile] = useState<File | null>(null);
   const [audioFile, setAudioFile] = useState<File | null>(null);
+  const [pdfFile, setPdfFile] = useState<File | null>(null);
   const [isRunning, setIsRunning] = useState(false);
   const [traces, setTraces] = useState<Map<string, AgentTraceStep>>(new Map());
   const [report, setReport] = useState<VerificationReport | null>(null);
@@ -413,6 +419,42 @@ export default function VerifyPage() {
         });
 
         currentClaimText += `\n\n[Audio Statement Analysis]\nTranscription: "${analysis.transcription}"\nFacts Extracted: ${analysis.claimRelevance.extractedFacts.join("; ")}\nContradictions: ${analysis.claimRelevance.contradictions.length > 0 ? analysis.claimRelevance.contradictions.join("; ") : "None"}\nSentiment: ${analysis.sentiment}`;
+      }
+
+      // ---- Step 0.75: PDF Analysis (Optional) ----
+      if (pdfFile) {
+        updateTrace("analyze-pdf", {
+          status: "running",
+          startedAt: new Date().toISOString(),
+        });
+
+        const formData = new FormData();
+        formData.append("pdf", pdfFile);
+        formData.append("claimContext", claimText);
+
+        const analyzeRes = await fetch("/api/analyze-pdf", {
+          method: "POST",
+          body: formData,
+        });
+
+        if (!analyzeRes.ok) {
+          const err = await analyzeRes.json();
+          throw new Error(`PDF analysis failed: ${err.error}`);
+        }
+
+        const { analysis } = (await analyzeRes.json()) as {
+          analysis: import("@/lib/ai/pdf-analyzer").PdfAnalysisResult;
+        };
+
+        const hasFinancials = analysis.financials.totalAmount !== null;
+        
+        updateTrace("analyze-pdf", {
+          status: "complete",
+          completedAt: new Date().toISOString(),
+          output: `Type: ${analysis.documentType} | Facts: ${analysis.extractedFacts.length} | Financials: ${hasFinancials ? `${analysis.financials.currency || '$'}${analysis.financials.totalAmount}` : 'None'}`,
+        });
+
+        currentClaimText += `\n\n[Document Evidence Analysis]\nType: ${analysis.documentType}\nSummary: ${analysis.summary}\nFacts Extracted: ${analysis.extractedFacts.join("; ")}\nFinancials: ${hasFinancials ? `Total: ${analysis.financials.currency || '$'}${analysis.financials.totalAmount}` : 'None'}`;
       }
 
       // ---- Step 1: Decompose ----
@@ -527,6 +569,18 @@ export default function VerifyPage() {
       });
 
       setReport((prev) => prev ? { ...prev, evaluationResult: evaluation } : prev);
+
+      // ---- Step 5: Save to DB ----
+      const finalReport = { ...verificationReport, evaluationResult: evaluation };
+      const saveRes = await fetch("/api/reports/save", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ report: finalReport, claimText: currentClaimText }),
+      });
+
+      if (!saveRes.ok) {
+        console.error("Failed to save report to DB");
+      }
 
     } catch (err) {
       const message = err instanceof Error ? err.message : "Verification failed";
@@ -666,6 +720,45 @@ export default function VerifyPage() {
                 </div>
               </div>
 
+              {/* PDF Upload */}
+              <div className="mt-2 flex items-center justify-between gap-4 p-3 rounded-xl border border-border bg-surface-2/50">
+                <div className="flex-1 min-w-0">
+                  <p className="text-xs font-medium text-text-primary truncate">
+                    {pdfFile ? pdfFile.name : "Attach document evidence (optional)"}
+                  </p>
+                  <p className="text-[10px] text-text-muted">PDF up to 10MB (Estimates, Police Reports)</p>
+                </div>
+                <div>
+                  <input
+                    type="file"
+                    id="pdf-upload"
+                    accept="application/pdf"
+                    className="hidden"
+                    onChange={(e) => {
+                      const file = e.target.files?.[0];
+                      if (file) setPdfFile(file);
+                    }}
+                  />
+                  <label
+                    htmlFor="pdf-upload"
+                    className="cursor-pointer inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-surface-3 hover:bg-surface-4 text-xs font-medium text-text-primary transition-colors border border-border"
+                  >
+                    <svg className="w-3.5 h-3.5 text-text-muted" fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+                      <path strokeLinecap="round" strokeLinejoin="round" d="M19.5 14.25v-2.625a3.375 3.375 0 00-3.375-3.375h-1.5A1.125 1.125 0 0113.5 7.125v-1.5a3.375 3.375 0 00-3.375-3.375H8.25m3.75 9v6m3-3H9m1.5-12H5.625c-.621 0-1.125.504-1.125 1.125v17.25c0 .621.504 1.125 1.125 1.125h12.75c.621 0 1.125-.504 1.125-1.125V11.25a9 9 0 00-9-9z" />
+                    </svg>
+                    {pdfFile ? "Change" : "Upload"}
+                  </label>
+                  {pdfFile && (
+                    <button
+                      onClick={() => setPdfFile(null)}
+                      className="ml-2 text-xs text-verdict-refuted hover:underline"
+                    >
+                      Remove
+                    </button>
+                  )}
+                </div>
+              </div>
+
               <button
                 id="verify-btn"
                 onClick={runVerification}
@@ -729,6 +822,9 @@ export default function VerifyPage() {
                   
                   // Only show analyze-audio if an audio file was provided or if it's already in the traces map
                   if (step.step === "analyze-audio" && !audioFile && !traces.has("analyze-audio")) return null;
+                  
+                  // Only show analyze-pdf if a pdf file was provided or if it's already in the traces map
+                  if (step.step === "analyze-pdf" && !pdfFile && !traces.has("analyze-pdf")) return null;
                   
                   return (
                     <AgentTraceStepUI

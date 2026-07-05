@@ -22,17 +22,32 @@ export const metadata: Metadata = {
   ],
 };
 
+import { ClerkProvider } from "@clerk/nextjs";
+import { Navbar } from "@/components/Navbar";
+
 export default function RootLayout({
   children,
 }: {
   children: React.ReactNode;
 }) {
   return (
-    <html lang="en" className="dark">
-      <body className={`${inter.variable} font-sans antialiased`}>
-        <div className="gradient-bg" aria-hidden="true" />
-        {children}
-      </body>
-    </html>
+    <ClerkProvider
+      appearance={{
+        variables: {
+          colorPrimary: "#6366f1",
+          colorBackground: "#111111",
+        },
+      }}
+    >
+      <html lang="en" className="dark">
+        <body className={`${inter.variable} font-sans antialiased min-h-screen flex flex-col`}>
+          <div className="gradient-bg" aria-hidden="true" />
+          <Navbar />
+          <main className="flex-1 flex flex-col">
+            {children}
+          </main>
+        </body>
+      </html>
+    </ClerkProvider>
   );
 }

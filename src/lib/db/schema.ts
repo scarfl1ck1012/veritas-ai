@@ -64,6 +64,7 @@ export const claims = pgTable("claims", {
 // --- Verification Reports ---
 export const verificationReports = pgTable("verification_reports", {
   id: serial("id").primaryKey(),
+  userId: varchar("user_id", { length: 255 }),
   claimId: integer("claim_id")
     .references(() => claims.id, { onDelete: "cascade" })
     .notNull(),

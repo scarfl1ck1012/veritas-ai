@@ -91,6 +91,19 @@ export async function initializeDatabase() {
     )
   `;
 
+  // Add user_id column if it doesn't exist (for Phase 4 Clerk integration)
+  await sql`
+    DO $$
+    BEGIN
+      IF NOT EXISTS (
+        SELECT 1 FROM information_schema.columns
+        WHERE table_name = 'verification_reports' AND column_name = 'user_id'
+      ) THEN
+        ALTER TABLE verification_reports ADD COLUMN user_id VARCHAR(255);
+      END IF;
+    END $$;
+  `;
+
   // Create indexes
   await sql`CREATE INDEX IF NOT EXISTS idx_chunks_document_id ON document_chunks(document_id)`;
   await sql`CREATE INDEX IF NOT EXISTS idx_chunks_section ON document_chunks(section)`;

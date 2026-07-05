@@ -18,6 +18,7 @@ export type Verdict = "SUPPORTED" | "REFUTED" | "INSUFFICIENT_EVIDENCE";
 export type AgentStep =
   | "analyze-image"
   | "analyze-audio"
+  | "analyze-pdf"
   | "decompose"
   | "retrieve"
   | "synthesize"
