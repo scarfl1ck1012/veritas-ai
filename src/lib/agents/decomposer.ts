@@ -14,8 +14,20 @@ export async function decomposeClaim(claimText: string): Promise<SubClaim[]> {
       PROMPTS.decomposer.system
     );
 
+    let claimsArray: SubClaim[] = [];
+    if (Array.isArray(subClaims)) {
+      claimsArray = subClaims as SubClaim[];
+    } else if (subClaims && Array.isArray((subClaims as any).subClaims)) {
+      claimsArray = (subClaims as any).subClaims;
+    } else if (subClaims && Array.isArray((subClaims as any).claims)) {
+      claimsArray = (subClaims as any).claims;
+    } else {
+      console.warn("Unexpected subClaims format:", subClaims);
+      claimsArray = [];
+    }
+
     // Validate and sanitize
-    return subClaims.map((sc, idx) => ({
+    return claimsArray.map((sc: any, idx: number) => ({
       id: sc.id || `sc_${idx + 1}`,
       text: sc.text,
       category: sc.category || "CAUSAL",

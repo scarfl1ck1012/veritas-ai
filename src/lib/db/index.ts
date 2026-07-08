@@ -62,7 +62,7 @@ export async function initializeDatabase() {
       chunk_index INTEGER NOT NULL,
       token_count INTEGER DEFAULT 0,
       metadata JSONB DEFAULT '{}',
-      embedding vector(768),
+      embedding vector(3072),
       created_at TIMESTAMP DEFAULT NOW() NOT NULL
     )
   `;

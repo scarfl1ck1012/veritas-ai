@@ -44,7 +44,7 @@ export const documentChunks = pgTable(
     tokenCount: integer("token_count").default(0),
     metadata: jsonb("metadata").$type<Record<string, unknown>>().default({}),
     createdAt: timestamp("created_at").defaultNow().notNull(),
-    // embedding column is created via raw SQL migration (vector(768))
+    // embedding column is created via raw SQL migration (vector(3072))
   },
   (table) => [
     index("idx_chunks_document_id").on(table.documentId),
@@ -91,7 +91,7 @@ export const setupSQL = sql`
       SELECT 1 FROM information_schema.columns
       WHERE table_name = 'document_chunks' AND column_name = 'embedding'
     ) THEN
-      ALTER TABLE document_chunks ADD COLUMN embedding vector(768);
+      ALTER TABLE document_chunks ADD COLUMN embedding vector(3072);
     END IF;
   END $$;
 

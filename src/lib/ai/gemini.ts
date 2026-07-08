@@ -61,7 +61,7 @@ export async function generateText(
     // Fallback to Groq if rate limited (429) or server error (500+)
     const status = error.status || error.response?.status;
     if ((status === 429 || status >= 500) && getGroqClient()) {
-      console.warn("⚠️ Gemini failed, falling back to Groq (llama3-70b-8192) for text generation...");
+      console.warn("⚠️ Gemini failed, falling back to Groq (llama-3.3-70b-versatile) for text generation...");
       const groq = getGroqClient()!;
       const messages: any[] = [];
       if (systemInstruction) {
@@ -71,7 +71,7 @@ export async function generateText(
       
       const completion = await groq.chat.completions.create({
         messages,
-        model: "llama3-70b-8192",
+        model: "llama-3.3-70b-versatile",
       });
       return completion.choices[0]?.message?.content || "";
     }
@@ -99,7 +99,7 @@ export async function generateJSON<T>(
   } catch (error: any) {
     const status = error.status || error.response?.status;
     if ((status === 429 || status >= 500) && getGroqClient()) {
-      console.warn("⚠️ Gemini failed, falling back to Groq (llama3-70b-8192) for JSON generation...");
+      console.warn("⚠️ Gemini failed, falling back to Groq (llama-3.3-70b-versatile) for JSON generation...");
       const groq = getGroqClient()!;
       const messages: any[] = [];
       if (systemInstruction) {
@@ -109,7 +109,7 @@ export async function generateJSON<T>(
       
       const completion = await groq.chat.completions.create({
         messages,
-        model: "llama3-70b-8192",
+        model: "llama-3.3-70b-versatile",
         response_format: { type: "json_object" },
       });
       text = completion.choices[0]?.message?.content || "{}";
@@ -130,7 +130,7 @@ export async function generateJSON<T>(
 // --- Embedding Generation ---
 export async function generateEmbedding(text: string): Promise<number[]> {
   const model = getClient().getGenerativeModel({
-    model: "gemini-embedding-exp-03-07",
+    model: "gemini-embedding-2",
   });
 
   const result = await model.embedContent(text);

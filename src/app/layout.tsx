@@ -39,8 +39,8 @@ export default function RootLayout({
         },
       }}
     >
-      <html lang="en" className="dark">
-        <body className={`${inter.variable} font-sans antialiased min-h-screen flex flex-col`}>
+      <html lang="en" className="dark" suppressHydrationWarning>
+        <body className={`${inter.variable} font-sans antialiased min-h-screen flex flex-col`} suppressHydrationWarning>
           <div className="gradient-bg" aria-hidden="true" />
           <Navbar />
           <main className="flex-1 flex flex-col">
